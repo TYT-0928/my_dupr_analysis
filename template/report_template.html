@@ -1,0 +1,514 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DUPR 雙打對戰紀錄</title>
+<style>
+  :root { color-scheme: dark;
+    --bg: #0f172a; --panel: #1e293b; --panel2: #273449; --border: #334155;
+    --text: #e2e8f0; --muted: #94a3b8; --accent: #38bdf8;
+    --win: #22c55e; --loss: #ef4444; --win-bg: rgba(34,197,94,.12); --loss-bg: rgba(239,68,68,.12);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Segoe UI", "Microsoft JhengHei", "PingFang TC", sans-serif;
+         background: var(--bg); color: var(--text); line-height: 1.5; }
+  .wrap { max-width: 1280px; margin: 0 auto; padding: 24px 20px 60px; }
+  header h1 { margin: 0 0 4px; font-size: 28px; }
+  header .sub { color: var(--muted); font-size: 14px; }
+  h2 { font-size: 18px; margin: 0 0 14px; display: flex; align-items: center; gap: 8px; }
+  h2 small { color: var(--muted); font-weight: normal; font-size: 13px; }
+  .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 18px; margin-top: 20px; }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-top: 20px; }
+  .kpi { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; }
+  .kpi .label { color: var(--muted); font-size: 13px; }
+  .kpi .value { font-size: 26px; font-weight: 700; margin-top: 2px; }
+  .kpi .note { color: var(--muted); font-size: 12px; }
+  .pos { color: var(--win); } .neg { color: var(--loss); }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+  .grid2 > .panel { margin-top: 20px; min-width: 0; }
+  @media (max-width: 900px) { .grid2 { grid-template-columns: 1fr; } }
+  .scroll { overflow: auto; max-height: 420px; }
+  .grid2 th, .grid2 td { padding: 7px 7px; font-size: 13px; }
+  .grid2 .event { max-width: 200px; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { padding: 8px 10px; text-align: left; border-bottom: 1px solid var(--border); white-space: nowrap; }
+  th { position: sticky; top: 0; background: var(--panel2); color: var(--muted); font-weight: 600;
+       cursor: pointer; user-select: none; z-index: 1; }
+  th.sorted-asc::after { content: " ▲"; font-size: 10px; }
+  th.sorted-desc::after { content: " ▼"; font-size: 10px; }
+  td.num, th.num { text-align: right; }
+  tbody tr:hover { background: rgba(56,189,248,.06); }
+  .bar { display: inline-block; height: 6px; border-radius: 3px; background: var(--win); vertical-align: middle; margin-left: 6px; }
+  .badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 700; }
+  .badge.w { background: var(--win-bg); color: var(--win); }
+  .badge.l { background: var(--loss-bg); color: var(--loss); }
+  .rt { color: var(--muted); font-size: 12px; margin-left: 4px; }
+  .filters { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }
+  .filters input, .filters select { background: var(--panel2); color: var(--text); border: 1px solid var(--border);
+       border-radius: 8px; padding: 7px 10px; font-size: 14px; font-family: inherit; }
+  .filters input[type=search] { flex: 1; min-width: 200px; }
+  .count { color: var(--muted); font-size: 13px; align-self: center; }
+  #chart { width: 100%; height: 300px; display: block; }
+  .tooltip { position: fixed; pointer-events: none; background: #0b1220; border: 1px solid var(--border);
+       border-radius: 8px; padding: 8px 10px; font-size: 13px; display: none; z-index: 10; max-width: 320px; }
+  .streak { display: flex; flex-wrap: wrap; gap: 3px; }
+  .streak span { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+  .score { font-variant-numeric: tabular-nums; font-weight: 600; }
+  .event { max-width: 280px; overflow: hidden; text-overflow: ellipsis; }
+  footer { color: var(--muted); font-size: 12px; text-align: center; margin-top: 30px; }
+  /* 頁籤 */
+  .tabs { display: flex; gap: 4px; margin-top: 20px; border-bottom: 1px solid var(--border); }
+  .tabs button { background: none; border: none; color: var(--muted); font: inherit; font-size: 15px; font-weight: 600;
+       padding: 10px 18px; cursor: pointer; border-bottom: 3px solid transparent; margin-bottom: -1px; }
+  .tabs button:hover { color: var(--text); }
+  .tabs button.active { color: var(--accent); border-bottom-color: var(--accent); }
+  .tab { display: none; } .tab.active { display: block; }
+  /* 對手等級分析 */
+  .note-box { background: rgba(56,189,248,.08); border: 1px solid rgba(56,189,248,.3); border-radius: 10px;
+       padding: 10px 14px; font-size: 13px; color: var(--muted); margin-top: 20px; }
+  .lv-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; margin-top: 20px; }
+  .lv-card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 18px; border-top: 4px solid var(--c); }
+  .lv-card .range { font-size: 15px; color: var(--muted); }
+  .lv-card .range b { color: var(--text); font-size: 18px; }
+  .lv-card .rate { font-size: 44px; font-weight: 800; color: var(--c); line-height: 1.1; margin: 8px 0 2px; }
+  .lv-card .wl { font-size: 14px; color: var(--muted); }
+  .lv-card .meter { height: 10px; border-radius: 5px; background: var(--loss-bg); overflow: hidden; margin: 12px 0; }
+  .lv-card .meter > div { height: 100%; background: var(--c); }
+  .lv-card dl { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; margin: 0; font-size: 13px; }
+  .lv-card dt { color: var(--muted); } .lv-card dd { margin: 0; text-align: right; font-weight: 600; }
+  .lv-card.empty .rate { color: var(--muted); }
+  .lv-bars { display: flex; align-items: flex-end; justify-content: space-around; gap: 20px; height: 260px;
+       padding: 10px 10px 0; border-bottom: 1px solid var(--border); position: relative; }
+  .lv-bars .col { flex: 1; max-width: 160px; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; }
+  .lv-bars .b { width: 100%; border-radius: 8px 8px 0 0; background: var(--c); min-height: 2px; transition: height .4s; }
+  .lv-bars .v { font-weight: 700; margin-bottom: 4px; }
+  .lv-bars .ref { position: absolute; left: 0; right: 0; border-top: 1px dashed var(--muted); pointer-events: none; }
+  .lv-bars .ref span { position: absolute; right: 4px; top: -18px; font-size: 11px; color: var(--muted); }
+  .lv-xlab { display: flex; justify-content: space-around; gap: 20px; padding: 6px 10px 0; }
+  .lv-xlab div { flex: 1; max-width: 160px; text-align: center; font-size: 13px; color: var(--muted); }
+  details.lv { border: 1px solid var(--border); border-radius: 10px; margin-top: 10px; overflow: hidden; }
+  details.lv summary { cursor: pointer; padding: 10px 14px; background: var(--panel2); font-weight: 600; }
+  details.lv .scroll { max-height: 360px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1 id="title">DUPR 雙打對戰紀錄</h1>
+    <div class="sub" id="subtitle"></div>
+  </header>
+
+  <nav class="tabs" id="tabs">
+    <button data-tab="overview" class="active">總覽</button>
+    <button data-tab="level">Performance vs different level</button>
+  </nav>
+
+  <section class="tab active" id="tab-overview">
+  <div class="kpis" id="kpis"></div>
+
+  <div class="panel">
+    <h2>📈 雙打評分走勢 <small>每個點為一場比賽（綠＝勝、紅＝負），滑鼠移上可看詳情</small></h2>
+    <svg id="chart"></svg>
+  </div>
+
+  <div class="panel">
+    <h2>🔥 近期戰績 <small>由舊到新</small></h2>
+    <div class="streak" id="streak"></div>
+  </div>
+
+  <div class="grid2">
+    <div class="panel">
+      <h2>🗓️ 每月統計</h2>
+      <div class="scroll"><table id="tblMonth"></table></div>
+    </div>
+    <div class="panel">
+      <h2>🏟️ 賽事統計</h2>
+      <div class="scroll"><table id="tblEvent"></table></div>
+    </div>
+  </div>
+
+  <div class="grid2">
+    <div class="panel">
+      <h2>🤝 搭檔統計 <small>點欄位標題可排序</small></h2>
+      <div class="scroll"><table id="tblPartner"></table></div>
+    </div>
+    <div class="panel">
+      <h2>⚔️ 對手統計 <small>點欄位標題可排序</small></h2>
+      <div class="scroll"><table id="tblOpp"></table></div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>📋 比賽明細</h2>
+    <div class="filters">
+      <input type="search" id="q" placeholder="搜尋球員、賽事、地點…">
+      <select id="fResult"><option value="">全部結果</option><option value="w">勝</option><option value="l">負</option></select>
+      <select id="fPartner"><option value="">全部搭檔</option></select>
+      <select id="fEvent"><option value="">全部賽事</option></select>
+      <span class="count" id="count"></span>
+    </div>
+    <div class="scroll" style="max-height: 640px;"><table id="tblMatch"></table></div>
+  </div>
+  </section>
+
+  <section class="tab" id="tab-level">
+    <div class="note-box">
+      📐 <b>對手平均評分</b>＝兩位對手「賽前雙打評分」的平均值（四捨五入至小數第二位）；若對手缺少賽前評分，則以其賽後評分代替。
+      <span id="lvNote"></span>
+    </div>
+    <div class="lv-cards" id="lvCards"></div>
+    <div class="panel">
+      <h2>📊 各等級勝率比較 <small>虛線為整體勝率</small></h2>
+      <div class="lv-bars" id="lvBars"></div>
+      <div class="lv-xlab" id="lvXlab"></div>
+    </div>
+    <div class="panel">
+      <h2>🧮 統計總表</h2>
+      <div class="scroll"><table id="tblLevel"></table></div>
+    </div>
+    <div class="panel">
+      <h2>📋 各等級比賽明細 <small>點擊展開</small></h2>
+      <div id="lvDetails"></div>
+    </div>
+  </section>
+
+  <footer id="footer"></footer>
+</div>
+<div class="tooltip" id="tip"></div>
+
+<script>
+const DATA = /*__DATA__*/null;
+const M = DATA.matches; // 由舊到新
+
+// ---------- 工具 ----------
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmt = (v, d = 3) => v == null ? "—" : Number(v).toFixed(d);
+const signed = (v, d = 3) => v == null ? "—" : (v > 0 ? "+" : "") + Number(v).toFixed(d);
+const cls = v => v > 0 ? "pos" : v < 0 ? "neg" : "";
+const pct = (w, n) => n ? (w / n * 100) : 0;
+const postOf = m => m.me.post ?? (m.me.pre != null && m.me.impact != null ? m.me.pre + m.me.impact : null);
+const ptsFor = m => m.games.reduce((s, g) => s + g[0], 0);
+const ptsAgainst = m => m.games.reduce((s, g) => s + g[1], 0);
+const scoreStr = m => m.games.map(g => `${g[0]}-${g[1]}`).join(", ") || "—";
+const playerHtml = p => p ? `${esc(p.name)}<span class="rt">${fmt(p.pre, 2)}</span>` : "—";
+const winBar = (w, n) => `${pct(w, n).toFixed(0)}%<span class="bar" style="width:${pct(w, n) * 0.5}px"></span>`;
+
+// ---------- 標題 / KPI ----------
+const first = M[0], last = M[M.length - 1];
+document.getElementById("title").textContent = `${DATA.name} · DUPR 雙打對戰紀錄`;
+document.getElementById("subtitle").textContent =
+  `DUPR ID：${DATA.duprId}　｜　期間：${first.date} ～ ${last.date}　｜　共 ${M.length} 場`;
+
+const wins = M.filter(m => m.win).length, losses = M.length - wins;
+const pf = M.reduce((s, m) => s + ptsFor(m), 0), pa = M.reduce((s, m) => s + ptsAgainst(m), 0);
+const startR = first.me.pre ?? postOf(first), curR = postOf(last);
+const ratings = M.map(postOf).filter(v => v != null);
+const peak = Math.max(...ratings);
+let bestW = 0, curStreak = 0, curType = null;
+{ let run = 0; for (const m of M) { run = m.win ? run + 1 : 0; bestW = Math.max(bestW, run); } }
+for (let i = M.length - 1; i >= 0; i--) { if (curType === null) curType = M[i].win; if (M[i].win !== curType) break; curStreak++; }
+
+const kpis = [
+  ["目前雙打評分", fmt(curR), `起始 ${fmt(startR)}`],
+  ["評分變化", `<span class="${cls(curR - startR)}">${signed(curR - startR)}</span>`, `最高 ${fmt(peak)}`],
+  ["總場次", M.length, `${new Set(M.map(m => m.date)).size} 個比賽日`],
+  ["勝 / 負", `<span class="pos">${wins}</span> / <span class="neg">${losses}</span>`, `勝率 ${pct(wins, M.length).toFixed(1)}%`],
+  ["得分 / 失分", `${pf} / ${pa}`, `淨勝分 ${pf - pa > 0 ? "+" : ""}${pf - pa}`],
+  ["目前連續", `<span class="${curType ? "pos" : "neg"}">${curStreak} ${curType ? "連勝" : "連敗"}</span>`, `最長連勝 ${bestW}`],
+];
+document.getElementById("kpis").innerHTML = kpis.map(([l, v, n]) =>
+  `<div class="kpi"><div class="label">${l}</div><div class="value">${v}</div><div class="note">${n}</div></div>`).join("");
+
+// ---------- 提示框 ----------
+const tip = document.getElementById("tip");
+function showTip(e, html) { tip.innerHTML = html; tip.style.display = "block"; moveTip(e); }
+function moveTip(e) {
+  const r = tip.getBoundingClientRect();
+  let x = e.clientX + 14, y = e.clientY + 14;
+  if (x + r.width > innerWidth) x = e.clientX - r.width - 14;
+  if (y + r.height > innerHeight) y = e.clientY - r.height - 14;
+  tip.style.left = x + "px"; tip.style.top = y + "px";
+}
+const hideTip = () => tip.style.display = "none";
+const matchTip = m => `<b>${esc(m.date)}</b> <span class="badge ${m.win ? "w" : "l"}">${m.win ? "勝" : "負"}</span> <span class="score">${scoreStr(m)}</span><br>
+  <span style="color:var(--muted)">${esc(m.event)}</span><br>
+  搭檔：${esc(m.partner?.name)}<br>對手：${m.opps.map(p => esc(p.name)).join("、")}<br>
+  評分：${fmt(m.me.pre)} → <b>${fmt(postOf(m))}</b> <span class="${cls(m.me.impact)}">(${signed(m.me.impact, 4)})</span>`;
+
+// ---------- 評分走勢圖 ----------
+function drawChart() {
+  const svg = document.getElementById("chart");
+  const W = svg.clientWidth, H = svg.clientHeight, pad = { l: 46, r: 16, t: 14, b: 30 };
+  const pts = M.map((m, i) => ({ m, i, y: postOf(m) })).filter(p => p.y != null);
+  const allY = pts.map(p => p.y).concat(startR != null ? [startR] : []);
+  let yMin = Math.min(...allY), yMax = Math.max(...allY);
+  const span = Math.max(yMax - yMin, 0.1); yMin -= span * 0.1; yMax += span * 0.1;
+  const X = i => pad.l + (M.length <= 1 ? 0 : i / (M.length - 1)) * (W - pad.l - pad.r);
+  const Y = v => pad.t + (1 - (v - yMin) / (yMax - yMin)) * (H - pad.t - pad.b);
+  let s = "";
+  // Y 軸格線
+  const step = span > 1 ? 0.25 : span > 0.4 ? 0.1 : 0.05;
+  for (let v = Math.ceil(yMin / step) * step; v <= yMax; v += step) {
+    s += `<line x1="${pad.l}" x2="${W - pad.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="#334155" stroke-dasharray="3 4"/>
+          <text x="${pad.l - 6}" y="${Y(v) + 4}" fill="#94a3b8" font-size="11" text-anchor="end">${v.toFixed(2)}</text>`;
+  }
+  // X 軸：每月第一場
+  let lastMonth = "";
+  M.forEach((m, i) => {
+    const mon = m.date.slice(0, 7);
+    if (mon !== lastMonth) {
+      lastMonth = mon;
+      s += `<line x1="${X(i)}" x2="${X(i)}" y1="${pad.t}" y2="${H - pad.b}" stroke="#334155"/>
+            <text x="${X(i) + 3}" y="${H - pad.b + 16}" fill="#94a3b8" font-size="11">${mon}</text>`;
+    }
+  });
+  // 面積 + 折線
+  const line = pts.map((p, k) => `${k ? "L" : "M"}${X(p.i)},${Y(p.y)}`).join(" ");
+  s += `<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#38bdf8" stop-opacity=".35"/><stop offset="1" stop-color="#38bdf8" stop-opacity="0"/></linearGradient></defs>`;
+  s += `<path d="${line} L${X(pts[pts.length - 1].i)},${H - pad.b} L${X(pts[0].i)},${H - pad.b} Z" fill="url(#g)"/>`;
+  s += `<path d="${line}" fill="none" stroke="#38bdf8" stroke-width="2"/>`;
+  s += pts.map(p => `<circle cx="${X(p.i)}" cy="${Y(p.y)}" r="4" fill="${p.m.win ? "#22c55e" : "#ef4444"}" stroke="#0f172a" stroke-width="1.5" data-i="${p.i}"/>`).join("");
+  svg.innerHTML = s;
+  svg.querySelectorAll("circle").forEach(c => {
+    c.addEventListener("mouseenter", e => { c.setAttribute("r", 7); showTip(e, matchTip(M[+c.dataset.i])); });
+    c.addEventListener("mousemove", moveTip);
+    c.addEventListener("mouseleave", () => { c.setAttribute("r", 4); hideTip(); });
+  });
+}
+drawChart();
+addEventListener("resize", drawChart);
+
+// ---------- 近期戰績方塊 ----------
+const streakEl = document.getElementById("streak");
+streakEl.innerHTML = M.map((m, i) => `<span data-i="${i}" style="background:${m.win ? "var(--win)" : "var(--loss)"}"></span>`).join("");
+streakEl.querySelectorAll("span").forEach(sp => {
+  sp.addEventListener("mouseenter", e => showTip(e, matchTip(M[+sp.dataset.i])));
+  sp.addEventListener("mousemove", moveTip);
+  sp.addEventListener("mouseleave", hideTip);
+});
+
+// ---------- 可排序表格 ----------
+function renderTable(el, cols, rows, sortKey, sortDir = -1) {
+  let key = sortKey, dir = sortDir;
+  function draw() {
+    const col = cols.find(c => c.key === key);
+    const sorted = [...rows].sort((a, b) => {
+      const va = col.sort ? col.sort(a) : a[key], vb = col.sort ? col.sort(b) : b[key];
+      return (va > vb ? 1 : va < vb ? -1 : 0) * dir;
+    });
+    el.innerHTML = `<thead><tr>${cols.map(c => `<th data-k="${c.key}" class="${c.num ? "num" : ""} ${c.key === key ? (dir > 0 ? "sorted-asc" : "sorted-desc") : ""}">${c.label}</th>`).join("")}</tr></thead>
+      <tbody>${sorted.map(r => `<tr>${cols.map(c => `<td class="${c.num ? "num" : ""} ${c.tdClass || ""}">${c.html ? c.html(r) : esc(r[c.key])}</td>`).join("")}</tr>`).join("")}</tbody>`;
+    el.querySelectorAll("th").forEach(th => th.onclick = () => {
+      if (key === th.dataset.k) dir = -dir; else { key = th.dataset.k; dir = -1; }
+      draw();
+    });
+  }
+  draw();
+}
+
+function group(keyFn) {
+  const map = new Map();
+  for (const m of M) for (const k of [].concat(keyFn(m)).filter(Boolean)) {
+    const id = k.id ?? k; const name = k.name ?? k;
+    if (!map.has(id)) map.set(id, { name, n: 0, w: 0, pf: 0, pa: 0, delta: 0, last: "", ratings: [] });
+    const g = map.get(id);
+    g.n++; if (m.win) g.w++; g.pf += ptsFor(m); g.pa += ptsAgainst(m);
+    g.delta += m.me.impact || 0; if (m.date > g.last) g.last = m.date;
+    if (k.pre != null) g.ratings.push(k.pre);
+  }
+  return [...map.values()].map(g => ({ ...g, l: g.n - g.w, rate: pct(g.w, g.n), diff: g.pf - g.pa,
+    avgR: g.ratings.length ? g.ratings.reduce((a, b) => a + b, 0) / g.ratings.length : null }));
+}
+
+const baseCols = [
+  { key: "n", label: "場次", num: true },
+  { key: "w", label: "勝", num: true, html: r => `<span class="pos">${r.w}</span>` },
+  { key: "l", label: "負", num: true, html: r => `<span class="neg">${r.l}</span>` },
+  { key: "rate", label: "勝率", num: true, html: r => winBar(r.w, r.n) },
+  { key: "diff", label: "淨勝分", num: true, html: r => `<span class="${cls(r.diff)}">${r.diff > 0 ? "+" : ""}${r.diff}</span>` },
+  { key: "delta", label: "評分增減", num: true, html: r => `<span class="${cls(r.delta)}">${signed(r.delta)}</span>` },
+];
+
+renderTable(document.getElementById("tblMonth"),
+  [{ key: "name", label: "月份" }, ...baseCols],
+  group(m => m.date.slice(0, 7)), "name", -1);
+
+renderTable(document.getElementById("tblEvent"),
+  [{ key: "name", label: "賽事", tdClass: "event", html: r => `<span title="${esc(r.name)}">${esc(r.name)}</span>` },
+   { key: "last", label: "日期" }, ...baseCols],
+  group(m => m.event), "last", -1);
+
+const avgCol = { key: "avgR", label: "平均評分", num: true, html: r => fmt(r.avgR), sort: r => r.avgR ?? -1 };
+renderTable(document.getElementById("tblPartner"),
+  [{ key: "name", label: "搭檔" }, avgCol, ...baseCols],
+  group(m => m.partner), "n", -1);
+
+renderTable(document.getElementById("tblOpp"),
+  [{ key: "name", label: "對手" }, avgCol, ...baseCols.filter(c => c.key !== "delta")],
+  group(m => m.opps), "n", -1);
+
+// ---------- 比賽明細 ----------
+const desc = [...M].map((m, i) => ({ ...m, no: i + 1 })).reverse();
+const partners = [...new Set(M.map(m => m.partner?.name).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+const events = [...new Set(M.map(m => m.event))].sort((a, b) => a.localeCompare(b));
+document.getElementById("fPartner").innerHTML += partners.map(p => `<option>${esc(p)}</option>`).join("");
+document.getElementById("fEvent").innerHTML += events.map(p => `<option>${esc(p)}</option>`).join("");
+
+function drawMatches() {
+  const q = document.getElementById("q").value.trim().toLowerCase();
+  const fr = document.getElementById("fResult").value;
+  const fp = document.getElementById("fPartner").value;
+  const fe = document.getElementById("fEvent").value;
+  const rows = desc.filter(m => {
+    if (fr && (fr === "w") !== m.win) return false;
+    if (fp && m.partner?.name !== fp) return false;
+    if (fe && m.event !== fe) return false;
+    if (q) {
+      const hay = [m.event, m.club, m.venue, m.partner?.name, ...m.opps.map(p => p.name), m.date].join(" ").toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+  const w = rows.filter(m => m.win).length;
+  document.getElementById("count").textContent = `顯示 ${rows.length} 場（${w} 勝 ${rows.length - w} 負，勝率 ${pct(w, rows.length).toFixed(1)}%）`;
+  renderTable(document.getElementById("tblMatch"), [
+    { key: "no", label: "#", num: true },
+    { key: "date", label: "日期", sort: r => r.no },
+    { key: "event", label: "賽事", tdClass: "event", html: r => `<span title="${esc(r.event)}${r.venue ? "｜" + esc(r.venue) : ""}">${esc(r.event)}</span>` },
+    { key: "win", label: "結果", html: r => `<span class="badge ${r.win ? "w" : "l"}">${r.win ? "勝" : "負"}</span>` },
+    { key: "score", label: "比分", html: r => `<span class="score">${scoreStr(r)}</span>`, sort: r => ptsFor(r) - ptsAgainst(r) },
+    { key: "partner", label: "搭檔", html: r => playerHtml(r.partner), sort: r => r.partner?.name || "" },
+    { key: "opps", label: "對手", html: r => r.opps.map(playerHtml).join("　"), sort: r => r.opps.map(p => p.name).join() },
+    { key: "pre", label: "賽前評分", num: true, html: r => fmt(r.me.pre), sort: r => r.me.pre ?? 0 },
+    { key: "impact", label: "評分變化", num: true, html: r => `<span class="${cls(r.me.impact)}">${signed(r.me.impact, 4)}</span>`, sort: r => r.me.impact ?? 0 },
+    { key: "post", label: "賽後評分", num: true, html: r => `<b>${fmt(postOf(r))}</b>`, sort: r => postOf(r) ?? 0 },
+  ], rows, "date", -1);
+}
+["q", "fResult", "fPartner", "fEvent"].forEach(id => document.getElementById(id).addEventListener("input", drawMatches));
+drawMatches();
+
+// ================= Performance vs different level =================
+const LEVELS = [
+  { key: "a", label: "2.00 – 2.50", min: 2.00, max: 2.50, c: "#22c55e" },
+  { key: "b", label: "2.51 – 3.00", min: 2.51, max: 3.00, c: "#f59e0b" },
+  { key: "c", label: "3.01 – 3.50", min: 3.01, max: 3.50, c: "#ef4444" },
+];
+const oppRating = p => p.pre ?? p.post;
+const LM = M.map((m, i) => {
+  const rs = m.opps.map(oppRating);
+  const ok = rs.length === 2 && rs.every(v => v != null);
+  const avg = ok ? Math.round((rs[0] + rs[1]) / 2 * 100) / 100 : null;
+  const lv = avg == null ? null : LEVELS.find(l => avg >= l.min && avg <= l.max) || null;
+  return { ...m, no: i + 1, oppAvg: avg, lv, fallback: m.opps.some(p => p.pre == null) };
+});
+
+function levelStats(rows) {
+  const n = rows.length, w = rows.filter(m => m.win).length;
+  const pf = rows.reduce((s, m) => s + ptsFor(m), 0), pa = rows.reduce((s, m) => s + ptsAgainst(m), 0);
+  const avg = f => { const v = rows.map(f).filter(x => x != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+  return { n, w, l: n - w, rate: pct(w, n), pf, pa, diff: pf - pa,
+    delta: rows.reduce((s, m) => s + (m.me.impact || 0), 0),
+    oppAvg: avg(m => m.oppAvg), myAvg: avg(m => m.me.pre ?? postOf(m)),
+    partnerAvg: avg(m => m.partner?.pre ?? m.partner?.post) };
+}
+
+const overallRate = pct(wins, M.length);
+const lvData = LEVELS.map(l => ({ ...l, rows: LM.filter(m => m.lv === l) }))
+  .map(l => ({ ...l, s: levelStats(l.rows) }));
+const others = LM.filter(m => !m.lv);
+const othersBelow = others.filter(m => m.oppAvg != null && m.oppAvg < 2), othersAbove = others.filter(m => m.oppAvg != null && m.oppAvg > 3.5);
+const othersNA = others.filter(m => m.oppAvg == null);
+
+// 註記
+{
+  const parts = [];
+  const fb = LM.filter(m => m.fallback).length;
+  if (fb) parts.push(`共 ${fb} 場有對手以賽後評分代替。`);
+  if (othersBelow.length) parts.push(`另有 ${othersBelow.length} 場對手平均低於 2.00。`);
+  if (othersAbove.length) parts.push(`另有 ${othersAbove.length} 場對手平均高於 3.50（${othersAbove.filter(m => m.win).length} 勝 ${othersAbove.filter(m => !m.win).length} 負），未列入三個區間。`);
+  if (othersNA.length) parts.push(`${othersNA.length} 場無法取得對手評分。`);
+  document.getElementById("lvNote").textContent = parts.join(" ");
+}
+
+// 卡片
+document.getElementById("lvCards").innerHTML = lvData.map(l => {
+  const s = l.s;
+  if (!s.n) return `<div class="lv-card empty" style="--c:${l.c}"><div class="range">對手平均 <b>${l.label}</b></div><div class="rate">—</div><div class="wl">沒有比賽資料</div></div>`;
+  return `<div class="lv-card" style="--c:${l.c}">
+    <div class="range">對手平均 <b>${l.label}</b></div>
+    <div class="rate">${s.rate.toFixed(1)}%</div>
+    <div class="wl"><span class="pos">${s.w} 勝</span> / <span class="neg">${s.l} 負</span>　共 ${s.n} 場（佔 ${pct(s.n, M.length).toFixed(0)}%）</div>
+    <div class="meter"><div style="width:${s.rate}%"></div></div>
+    <dl>
+      <dt>得分 / 失分</dt><dd>${s.pf} / ${s.pa}</dd>
+      <dt>淨勝分（每場平均）</dt><dd class="${cls(s.diff)}">${s.diff > 0 ? "+" : ""}${s.diff}（${s.diff / s.n > 0 ? "+" : ""}${(s.diff / s.n).toFixed(1)}）</dd>
+      <dt>評分增減合計</dt><dd class="${cls(s.delta)}">${signed(s.delta)}</dd>
+      <dt>對手平均評分</dt><dd>${fmt(s.oppAvg, 2)}</dd>
+      <dt>我的平均賽前評分</dt><dd>${fmt(s.myAvg, 2)}</dd>
+      <dt>搭檔平均評分</dt><dd>${fmt(s.partnerAvg, 2)}</dd>
+    </dl>
+  </div>`;
+}).join("");
+
+// 長條圖
+function drawLevelBars() {
+  const el = document.getElementById("lvBars");
+  el.innerHTML = lvData.map(l => `<div class="col" style="--c:${l.c}">
+      <div class="v">${l.s.n ? l.s.rate.toFixed(1) + "%" : "—"}</div>
+      <div class="b" style="height:${l.s.rate * 0.85}%"></div></div>`).join("")
+    + `<div class="ref" style="bottom:${overallRate * 0.85 * (el.clientHeight - 10) / 100}px"><span>整體 ${overallRate.toFixed(1)}%</span></div>`;
+  document.getElementById("lvXlab").innerHTML = lvData.map(l =>
+    `<div><b style="color:var(--text)">${l.label}</b><br>${l.s.w} 勝 ${l.s.l} 負（${l.s.n} 場）</div>`).join("");
+}
+
+// 總表
+const levelRows = lvData.map(l => ({ name: l.label, order: l.min, ...l.s }));
+if (othersAbove.length) levelRows.push({ name: "3.51 以上（參考）", order: 9, ...levelStats(othersAbove) });
+if (othersBelow.length) levelRows.push({ name: "2.00 以下（參考）", order: 0, ...levelStats(othersBelow) });
+renderTable(document.getElementById("tblLevel"), [
+  { key: "order", label: "對手平均評分", html: r => esc(r.name) },
+  ...baseCols,
+  { key: "pf", label: "得分", num: true }, { key: "pa", label: "失分", num: true },
+  { key: "oppAvg", label: "對手實際平均", num: true, html: r => fmt(r.oppAvg, 2), sort: r => r.oppAvg ?? 0 },
+  { key: "myAvg", label: "我的平均評分", num: true, html: r => fmt(r.myAvg, 2), sort: r => r.myAvg ?? 0 },
+], levelRows, "order", 1);
+
+// 各等級明細
+const lvMatchCols = [
+  { key: "no", label: "#", num: true },
+  { key: "date", label: "日期", sort: r => r.no },
+  { key: "event", label: "賽事", tdClass: "event", html: r => `<span title="${esc(r.event)}">${esc(r.event)}</span>` },
+  { key: "win", label: "結果", html: r => `<span class="badge ${r.win ? "w" : "l"}">${r.win ? "勝" : "負"}</span>` },
+  { key: "score", label: "比分", html: r => `<span class="score">${scoreStr(r)}</span>`, sort: r => ptsFor(r) - ptsAgainst(r) },
+  { key: "partner", label: "搭檔", html: r => playerHtml(r.partner), sort: r => r.partner?.name || "" },
+  { key: "opps", label: "對手", html: r => r.opps.map(p => `${esc(p.name)}<span class="rt">${fmt(oppRating(p), 2)}${p.pre == null ? "*" : ""}</span>`).join("　"), sort: r => r.opps.map(p => p.name).join() },
+  { key: "oppAvg", label: "對手平均", num: true, html: r => `<b>${fmt(r.oppAvg, 2)}</b>` },
+  { key: "impact", label: "評分變化", num: true, html: r => `<span class="${cls(r.me.impact)}">${signed(r.me.impact, 4)}</span>`, sort: r => r.me.impact ?? 0 },
+];
+const detailGroups = [...lvData.map(l => ({ title: `對手平均 ${l.label}`, c: l.c, rows: l.rows }))];
+if (othersAbove.length) detailGroups.push({ title: "對手平均 3.51 以上（參考）", c: "#a855f7", rows: othersAbove });
+if (othersBelow.length) detailGroups.push({ title: "對手平均 2.00 以下（參考）", c: "#94a3b8", rows: othersBelow });
+const det = document.getElementById("lvDetails");
+det.innerHTML = detailGroups.map((g, i) => {
+  const s = levelStats(g.rows);
+  return `<details class="lv"><summary><span style="color:${g.c}">●</span> ${g.title}　—　${s.n} 場，${s.w} 勝 ${s.l} 負，勝率 ${s.rate.toFixed(1)}%</summary>
+    <div class="scroll"><table id="lvTbl${i}"></table></div></details>`;
+}).join("") + `<div style="color:var(--muted);font-size:12px;margin-top:8px">* 表示該對手缺少賽前評分，以賽後評分代替</div>`;
+detailGroups.forEach((g, i) => renderTable(document.getElementById(`lvTbl${i}`), lvMatchCols, g.rows, "date", -1));
+
+// ---------- 頁籤切換 ----------
+function showTab(name) {
+  document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("active", b.dataset.tab === name));
+  document.querySelectorAll(".tab").forEach(t => t.classList.toggle("active", t.id === "tab-" + name));
+  if (name === "overview") drawChart(); else drawLevelBars();
+  history.replaceState(null, "", "#" + name);
+}
+document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => showTab(b.dataset.tab));
+addEventListener("resize", () => { if (document.getElementById("tab-level").classList.contains("active")) drawLevelBars(); });
+showTab(location.hash === "#level" ? "level" : "overview");
+
+document.getElementById("footer").textContent = `資料來源：DUPR 雙打對戰紀錄（Player ID ${DATA.playerId}）・評分欄位小字為該球員賽前雙打評分`;
+</script>
+</body>
+</html>
