@@ -209,7 +209,7 @@
   <div class="kpis" id="kpis"></div>
 
   <div class="panel">
-    <h2>Doubles Rating Trend <small>Each dot is a match (Green = Win, Red = Loss); hover or tap for details</small></h2>
+    <h2>Doubles Rating Trend <small>Line color shows rating change (Green = Up, Red = Down); hover or tap for details</small></h2>
     <svg id="chart"></svg>
   </div>
 
@@ -344,7 +344,8 @@ function drawChart() {
   if (!W || !H) return;
   const narrow = W < 520;
   const pad = narrow ? { l: 38, r: 10, t: 12, b: 24 } : { l: 46, r: 16, t: 14, b: 30 };
-  const baseR = narrow ? 3.2 : 4, activeR = narrow ? 6 : 7;
+  const activeR = narrow ? 5 : 6;
+  const lineW = narrow ? 2.1 : 2.4;
   const pts = M.map((m, i) => ({ m, i, y: postOf(m) })).filter(p => p.y != null);
   const allY = pts.map(p => p.y).concat(startR != null ? [startR] : []);
   let yMin = Math.min(...allY), yMax = Math.max(...allY);
@@ -374,21 +375,27 @@ function drawChart() {
       }
     }
   });
-  // Area + Line
-  const line = pts.map((p, k) => `${k ? "L" : "M"}${X(p.i)},${Y(p.y)}`).join(" ");
-  s += `<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#38bdf8" stop-opacity=".35"/><stop offset="1" stop-color="#38bdf8" stop-opacity="0"/></linearGradient></defs>`;
-  s += `<path d="${line} L${X(pts[pts.length - 1].i)},${H - pad.b} L${X(pts[0].i)},${H - pad.b} Z" fill="url(#g)"/>`;
-  s += `<path d="${line}" fill="none" stroke="#38bdf8" stroke-width="2"/>`;
-  s += `<line id="chartGuide" x1="0" x2="0" y1="${pad.t}" y2="${H - pad.b}" stroke="#38bdf8" stroke-opacity=".45" stroke-dasharray="3 3" style="display:none"/>`;
-  s += pts.map(p => `<circle cx="${X(p.i)}" cy="${Y(p.y)}" r="${baseR}" fill="${p.m.win ? "#22c55e" : "#ef4444"}" stroke="#0f172a" stroke-width="1.5" data-i="${p.i}"/>`).join("");
+  // Slope-colored line
+  const mapped = pts.map(p => ({ ...p, x: X(p.i), cy: Y(p.y) }));
+  if (mapped.length === 1) {
+    const p = mapped[0];
+    s += `<circle cx="${p.x}" cy="${p.cy}" r="${activeR - 1}" fill="${p.m.win ? "#22c55e" : "#ef4444"}"/>`;
+  } else {
+    for (let k = 1; k < mapped.length; k++) {
+      const prev = mapped[k - 1], cur = mapped[k];
+      const diff = cur.y - prev.y;
+      const color = diff > 0.0005 ? "#22c55e" : diff < -0.0005 ? "#ef4444" : "#94a3b8";
+      s += `<line x1="${prev.x}" y1="${prev.cy}" x2="${cur.x}" y2="${cur.cy}" stroke="${color}" stroke-width="${lineW}" stroke-linecap="round"/>`;
+    }
+  }
+  s += `<line id="chartGuide" x1="0" x2="0" y1="${pad.t}" y2="${H - pad.b}" stroke="#94a3b8" stroke-opacity=".45" stroke-dasharray="3 3" style="display:none"/>`;
+  s += `<circle id="chartDot" cx="0" cy="0" r="${activeR}" fill="#38bdf8" stroke="#0f172a" stroke-width="2" style="display:none"/>`;
   svg.innerHTML = s;
-  const circles = new Map();
-  svg.querySelectorAll("circle").forEach(c => circles.set(+c.dataset.i, c));
-  chartState = { svg, pts: pts.map(p => ({ ...p, x: X(p.i), cy: Y(p.y) })), circles, guide: svg.querySelector("#chartGuide"), baseR, activeR, active: null };
+  chartState = { svg, pts: mapped, guide: svg.querySelector("#chartGuide"), dot: svg.querySelector("#chartDot") };
 }
 function clearChartHighlight() {
   if (!chartState) return;
-  if (chartState.active) { chartState.active.setAttribute("r", chartState.baseR); chartState.active = null; }
+  if (chartState.dot) chartState.dot.style.display = "none";
   if (chartState.guide) chartState.guide.style.display = "none";
   hideTip();
 }
@@ -401,9 +408,12 @@ function inspectChartAt(e) {
     const d = Math.abs(p.x - px);
     if (d < bestD) { bestD = d; best = p; }
   }
-  const c = chartState.circles.get(best.i);
-  if (chartState.active && chartState.active !== c) chartState.active.setAttribute("r", chartState.baseR);
-  if (c) { c.setAttribute("r", chartState.activeR); chartState.active = c; }
+  if (chartState.dot) {
+    chartState.dot.setAttribute("cx", best.x);
+    chartState.dot.setAttribute("cy", best.cy);
+    chartState.dot.setAttribute("fill", best.m.win ? "#22c55e" : "#ef4444");
+    chartState.dot.style.display = "block";
+  }
   if (chartState.guide) {
     chartState.guide.setAttribute("x1", best.x);
     chartState.guide.setAttribute("x2", best.x);
