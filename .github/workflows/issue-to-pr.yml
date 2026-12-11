@@ -1,0 +1,155 @@
+name: Issue to PR (Gemini CLI)
+
+on:
+  issues:
+    types: [labeled]
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: issue-to-pr-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  solve-issue:
+    # 僅在貼上 `agent` label 且由 repo 擁有者建立與觸發時執行（開 issue 時直接選 `agent` label 也會觸發 labeled 事件）
+    if: >-
+      github.event.label.name == 'agent' &&
+      github.actor == github.repository_owner &&
+      github.event.issue.user.login == github.repository_owner
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Check required secret
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          if [ -z "$GEMINI_API_KEY" ]; then
+            echo "::error::GEMINI_API_KEY secret is not set. Please add it in Settings -> Secrets and variables -> Actions."
+            exit 1
+          fi
+
+      - name: Notify issue started
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+        run: |
+          gh issue comment "$ISSUE_NUMBER" \
+            --body "🤖 Gemini CLI 已開始處理此 issue，完成後會自動建立 PR 到 \`main\`。[查看執行紀錄](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})"
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install Gemini CLI
+        run: npm install -g @google/gemini-cli
+
+      - name: Prepare working branch
+        env:
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+        run: |
+          BRANCH="agent/issue-${ISSUE_NUMBER}"
+          git checkout -B "$BRANCH"
+          echo "BRANCH=$BRANCH" >> "$GITHUB_ENV"
+
+      - name: Run Gemini CLI to implement issue
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          ISSUE_TITLE: ${{ github.event.issue.title }}
+          ISSUE_BODY: ${{ github.event.issue.body }}
+        run: |
+          PROMPT=$(cat <<EOF
+          你正在處理此 GitHub repository 的 Issue #${ISSUE_NUMBER}。
+
+          Issue 標題：
+          ${ISSUE_TITLE}
+
+          Issue 內容：
+          ${ISSUE_BODY}
+
+          請依以下步驟執行：
+          1. 先閱讀相關程式碼與專案結構，理解現有實作與慣例。
+          2. 依據 Issue 需求修改程式碼（保持變更聚焦、乾淨，不要修改無關檔案，也不要提交任何敏感資訊或密鑰）。
+          3. 執行可用的檢查與測試（例如 \`python -m py_compile *.py\`，若專案有 \`tests/\` 或 \`pytest\` 請一併執行並確保通過）。
+          4. 不要自行執行 \`git commit\`、\`git push\` 或建立 PR，這些會由後續 workflow 步驟處理。
+          EOF
+          )
+
+          gemini --yolo -p "$PROMPT"
+
+      - name: Run sanity checks & tests
+        run: |
+          python -m py_compile *.py
+          if [ -d "tests" ] || ls test_*.py >/dev/null 2>&1; then
+            python -m unittest discover -v
+          fi
+
+      - name: Commit, push, and open PR
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          ISSUE_TITLE: ${{ github.event.issue.title }}
+        run: |
+          if [ -z "$(git status --porcelain)" ]; then
+            echo "NO_CHANGES=true" >> "$GITHUB_ENV"
+            gh issue comment "$ISSUE_NUMBER" \
+              --body "⚠️ Gemini CLI 執行完成，但沒有產生任何檔案變更，因此未建立 PR。[查看執行紀錄](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})"
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add -A
+          git commit -m "feat: resolve issue #${ISSUE_NUMBER}"
+          git push --force-with-lease origin "$BRANCH"
+
+          EXISTING_PR=$(gh pr list --head "$BRANCH" --base main --json url --jq '.[0].url')
+          if [ -n "$EXISTING_PR" ]; then
+            PR_URL="$EXISTING_PR"
+            gh issue comment "$ISSUE_NUMBER" \
+              --body "🔄 已將最新修改推送到現有 PR：${PR_URL}"
+          else
+            PR_BODY=$(cat <<EOF
+          由 Gemini CLI 依據 Issue #${ISSUE_NUMBER} 自動產生。
+
+          Closes #${ISSUE_NUMBER}
+
+          ### 執行紀錄
+          ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          EOF
+            )
+            PR_URL=$(gh pr create \
+              --base main \
+              --head "$BRANCH" \
+              --title "Issue #${ISSUE_NUMBER}: ${ISSUE_TITLE}" \
+              --body "$PR_BODY")
+            gh issue comment "$ISSUE_NUMBER" \
+              --body "✅ 已建立 PR 到 \`main\`，請 review：${PR_URL}"
+          fi
+
+      - name: Notify issue on failure
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+        run: |
+          gh issue comment "$ISSUE_NUMBER" \
+            --body "❌ Gemini CLI 自動處理失敗，請檢查執行紀錄：${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"

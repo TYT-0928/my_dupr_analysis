@@ -4,3 +4,7 @@
 # 去識別化密鑰與代號對照表（外洩即可還原真名）
 .alias_key
 alias_map*.csv
+
+# Gemini CLI 本地設定與快取
+.gemini/
+
