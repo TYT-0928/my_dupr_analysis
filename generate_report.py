@@ -27,6 +27,12 @@ KEY_FILE = ROOT / ".alias_key"
 ALIAS_PREFIX = "P-"
 ALIAS_LEN = 6  # 十六進位字元數；6 碼 = 1600 萬種組合，數百人內碰撞機率極低
 
+# 手動更正賽事名稱（matchId -> 正確名稱）；DUPR 原始資料缺少名稱時使用
+EVENT_OVERRIDES = {
+    4536810993: "西松DUPR",  # 2026-05-09 Taipei Wolf，原為 (未命名)
+    6464234287: "西松DUPR",  # 2026-05-09 Taipei Wolf，原為 (未命名)
+}
+
 
 def load_key():
     """讀取 HMAC 密鑰；都沒有時產生新的並寫入 .alias_key。"""
@@ -119,7 +125,8 @@ def build(data, key=None):
             "id": m["matchId"],
             "date": m.get("eventDate"),
             "created": m.get("created"),
-            "event": fix_text(m.get("eventName") or m.get("league") or "").strip() or "(未命名)",
+            "event": EVENT_OVERRIDES.get(m["matchId"])
+                     or fix_text(m.get("eventName") or m.get("league") or "").strip() or "(未命名)",
             "club": fix_text(m.get("clubName") or ""),
             "venue": fix_text(m.get("venue") or m.get("location") or ""),
             "source": m.get("matchSource"),
